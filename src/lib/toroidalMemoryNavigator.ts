@@ -32,6 +32,8 @@
  */
 
 import { sovereignId } from './sovereign-id';
+import { ExactToroidalIndex, validateIndexCoordinate, type ExactKnnStats } from './exactToroidalIndex';
+import { decodeNavigatorMemory } from './portableMemoryCodec';
 import {
   PHI,
   PHI_INVERSE,
@@ -339,6 +341,11 @@ class AngularIndex {
 // SECTION VI: TOROIDAL MEMORY NAVIGATOR CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+export interface NavigatorOptions {
+  /** Default preserves the original approximate behavior and mutable record API. */
+  knnMode?: 'legacy-approximate' | 'exact';
+}
+
 export class ToroidalMemoryNavigator {
   private memories: Map<string, ToroidalMemory> = new Map();
   private angularIndex = new AngularIndex();
@@ -346,8 +353,13 @@ export class ToroidalMemoryNavigator {
   private beatIndex: Map<string, number> = new Map(); // id → beat
   private globalBeat = 0;
   private totalAccesses = 0;
+  private readonly exactIndex: ExactToroidalIndex | null;
+  private exactBeatExhausted = false;
 
-  constructor() {
+  constructor(options: NavigatorOptions = {}) {
+    const mode = options.knnMode ?? 'legacy-approximate';
+    if (mode !== 'legacy-approximate' && mode !== 'exact') throw new Error('Invalid navigator mode');
+    this.exactIndex = mode === 'exact' ? new ExactToroidalIndex(toroidalDistance, DISTANCE_WEIGHTS) : null;
     // Initialize ring index
     for (let r = 1; r <= RING_COUNT; r++) {
       this.ringIndex.set(r, new Set());
@@ -371,7 +383,7 @@ export class ToroidalMemoryNavigator {
       coordinateOverrides?: Partial<ToroidalCoordinate>;
     } = {},
   ): ToroidalMemory {
-    const beat = this.globalBeat++;
+    const beat = this.exactIndex ? this._pendingExactBeat() : this.globalBeat++;
     const coordinates = assignCoordinates(content, beat, options.coordinateOverrides);
 
     const memory: ToroidalMemory = {
@@ -386,7 +398,12 @@ export class ToroidalMemoryNavigator {
       resonanceScore: PHI_INVERSE, // starts at φ⁻¹
     };
 
+    if (this.exactIndex) {
+      this._prepareExactMemory(memory);
+      if (this.memories.has(memory.id)) throw new Error('Duplicate native memory ID');
+    }
     this._insert(memory);
+    if (this.exactIndex) this._advanceExactBeat(Math.max(beat, coordinates.beat));
     return memory;
   }
 
@@ -401,7 +418,7 @@ export class ToroidalMemoryNavigator {
     const existing = this.memories.get(id);
     if (!existing) return null;
 
-    const beat = this.globalBeat++;
+    const beat = this.exactIndex ? this._pendingExactBeat() : this.globalBeat++;
     const coordinates = assignCoordinates(contentUpdate, beat, {
       // Preserve angular position — only beat changes for updates
       theta: existing.coordinates.theta,
@@ -417,9 +434,27 @@ export class ToroidalMemoryNavigator {
       metadata: { ...existing.metadata, ...metadataUpdate },
     };
 
+    // Validate and freeze the new geometry before removing the committed record.
+    if (this.exactIndex) this._prepareExactMemory(updated);
     this._remove(id);
     this._insert(updated);
+    if (this.exactIndex) this._advanceExactBeat(Math.max(beat, coordinates.beat));
     return updated;
+  }
+
+  /**
+   * Import one complete TMN1 native navigator record into an exact-mode instance.
+   * Complete typed body, source profile and native fields are checked before any
+   * index mutation. A header-only projection is never sufficient.
+   */
+  restorePortableMemory(frame: Uint8Array): ToroidalMemory {
+    if (!this.exactIndex) throw new Error('Portable restore requires exact navigator mode');
+    const memory: ToroidalMemory = decodeNavigatorMemory(frame);
+    if (this.memories.has(memory.id)) throw new Error('Duplicate native memory ID');
+    this._prepareExactMemory(memory);
+    this._insert(memory);
+    this._advanceExactBeat(memory.coordinates.beat);
+    return memory;
   }
 
   /**
@@ -438,14 +473,44 @@ export class ToroidalMemoryNavigator {
   get(id: string): ToroidalMemory | null {
     const m = this.memories.get(id) ?? null;
     if (m) {
+      if (this.exactIndex) this._validateExactAccesses([m]);
       m.accessCount++;
       this.totalAccesses++;
     }
     return m;
   }
 
-  /** Find k-nearest neighbours to a query using toroidal distance. */
+  /** Find k-nearest neighbours in the instance's explicitly chosen mode. */
   knn(anchor: ToroidalCoordinate, k: number, ringFilter?: number): ToroidalMemory[] {
+    return this.exactIndex
+      ? this.knnExact(anchor, k, ringFilter)
+      : this.knnApproximate(anchor, k, ringFilter);
+  }
+
+  /** Exact top-k under the native metric; stable distance/ID ordering. */
+  knnExact(anchor: ToroidalCoordinate, k: number, ringFilter?: number): ToroidalMemory[] {
+    return this.knnExactWithStats(anchor, k, ringFilter).memories;
+  }
+
+  knnExactWithStats(anchor: ToroidalCoordinate, k: number, ringFilter?: number):
+    {memories: ToroidalMemory[]; stats: ExactKnnStats} {
+    if (!this.exactIndex) throw new Error('Exact index requires exact navigator mode');
+    const result = this.exactIndex.search(anchor, k, ringFilter);
+    const memories = result.results.map(item => {
+      const memory = this.memories.get(item.id);
+      if (!memory) throw new Error('Memory index invariant');
+      return memory;
+    });
+    this._validateExactAccesses(memories);
+    for (const memory of memories) {
+      memory.accessCount++;
+      this.totalAccesses++;
+    }
+    return {memories, stats: result.stats};
+  }
+
+  /** Original fixed-neighborhood approximation, deliberately unchanged. */
+  knnApproximate(anchor: ToroidalCoordinate, k: number, ringFilter?: number): ToroidalMemory[] {
     const candidates = this.angularIndex.candidates(anchor.theta, anchor.phi);
 
     // If few candidates, fall back to all memories in the ring (or all memories)
@@ -467,7 +532,9 @@ export class ToroidalMemoryNavigator {
     }
 
     scored.sort((a, b) => a.dist - b.dist);
-    return scored.slice(0, k).map(s => {
+    const top = scored.slice(0, k);
+    if (this.exactIndex) this._validateExactAccesses(top.map(s => s.memory));
+    return top.map(s => {
       s.memory.accessCount++;
       this.totalAccesses++;
       return s.memory;
@@ -519,6 +586,7 @@ export class ToroidalMemoryNavigator {
     scored.sort((a, b) => a.dist - b.dist);
     const top = scored.slice(0, limit);
 
+    if (this.exactIndex) this._validateExactAccesses(top.map(s => s.memory));
     top.forEach(s => {
       s.memory.accessCount++;
       this.totalAccesses++;
@@ -698,7 +766,44 @@ export class ToroidalMemoryNavigator {
   // PRIVATE HELPERS
   // ───────────────────────────────────────────────────────────────────────────
 
+  private _validateExactAccesses(memories: ToroidalMemory[]): void {
+    if (!Number.isSafeInteger(this.totalAccesses) ||
+        this.totalAccesses > Number.MAX_SAFE_INTEGER - memories.length ||
+        memories.some(m => !Number.isSafeInteger(m.accessCount) || m.accessCount < 0 ||
+          m.accessCount >= Number.MAX_SAFE_INTEGER))
+      throw new Error('Native access counter exhausted or invalid');
+  }
+
+  private _pendingExactBeat(): number {
+    if (this.exactBeatExhausted || !Number.isSafeInteger(this.globalBeat)) throw new Error('Native beat counter exhausted');
+    return this.globalBeat;
+  }
+
+  private _advanceExactBeat(last: number): void {
+    if (last < this.globalBeat) return;
+    if (last === Number.MAX_SAFE_INTEGER) {
+      // The final safe integer beat can be restored, but no unsafe Number
+      // will be synthesized for a later store/update.
+      this.globalBeat = last;
+      this.exactBeatExhausted = true;
+    } else {
+      this.globalBeat = last + 1;
+    }
+  }
+
+  private _prepareExactMemory(memory: ToroidalMemory): void {
+    validateIndexCoordinate(memory.coordinates);
+    if (typeof memory.id !== 'string' || !memory.id || memory.id.length > 1024)
+      throw new Error('Invalid native memory ID');
+    // Live access counts/content remain mutable as before; indexed identity and
+    // geometry cannot change outside the explicit store/update/delete API.
+    Object.defineProperty(memory, 'id', {value: memory.id, enumerable: true, writable: false, configurable: false});
+    Object.defineProperty(memory, 'coordinates', {value: Object.freeze({...memory.coordinates}),
+      enumerable: true, writable: false, configurable: false});
+  }
+
   private _insert(memory: ToroidalMemory): void {
+    this.exactIndex?.insert(memory.id, memory.coordinates);
     this.memories.set(memory.id, memory);
     this.angularIndex.insert(memory.id, memory.coordinates.theta, memory.coordinates.phi);
     const ring = memory.coordinates.ring;
@@ -710,6 +815,7 @@ export class ToroidalMemoryNavigator {
   private _remove(id: string): void {
     const m = this.memories.get(id);
     if (!m) return;
+    if (this.exactIndex && !this.exactIndex.delete(id)) throw new Error('Memory index invariant');
     this.memories.delete(id);
     this.angularIndex.remove(id);
     this.ringIndex.get(m.coordinates.ring)?.delete(id);
