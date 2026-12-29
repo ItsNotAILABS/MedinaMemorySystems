@@ -1,0 +1,83 @@
+{
+  "schema": "tmn-exact-knn/1",
+  "recorded_at": "2026-12-29T21:18:28.920Z",
+  "node": "v24.24.0",
+  "typescript": "5.9.3",
+  "original_test_declarations": 68,
+  "original_runner": "node:test with exact assertion subset (not Jest)",
+  "seeded_correctness_queries": 640,
+  "results": [
+    {
+      "records": 1000,
+      "holdout_queries": 240,
+      "mutated_queries": 80,
+      "exact_matches": 320,
+      "approximate_mean_recall": 0.661518,
+      "approximate_underfill_queries": 21,
+      "exact_distance_evaluations": 104627,
+      "brute_eligible_evaluations": 185039,
+      "pruned_cells": 9138,
+      "legacy_native_build_ms": 7.532,
+      "exact_native_build_ms": 24.594,
+      "exact_validated_restore_ms": 18.836,
+      "cold_exact_query_ms": 2.3357,
+      "cold_full_scan_query_ms": 1.4014,
+      "exact": {
+        "batch_median_ms": 15.515,
+        "query_p95_ms": 0.1284
+      },
+      "full_scan_sort": {
+        "batch_median_ms": 69.707,
+        "query_p95_ms": 0.6757
+      },
+      "legacy_approximate": {
+        "batch_median_ms": 23.079,
+        "query_p95_ms": 0.4792
+      }
+    },
+    {
+      "records": 10000,
+      "holdout_queries": 240,
+      "mutated_queries": 80,
+      "exact_matches": 320,
+      "approximate_mean_recall": 0.686272,
+      "approximate_underfill_queries": 0,
+      "exact_distance_evaluations": 1038216,
+      "brute_eligible_evaluations": 1849802,
+      "pruned_cells": 9868,
+      "legacy_native_build_ms": 103.038,
+      "exact_native_build_ms": 209.803,
+      "exact_validated_restore_ms": 351.973,
+      "cold_exact_query_ms": 4.8627,
+      "cold_full_scan_query_ms": 6.1017,
+      "exact": {
+        "batch_median_ms": 199.624,
+        "query_p95_ms": 2.2556
+      },
+      "full_scan_sort": {
+        "batch_median_ms": 823.443,
+        "query_p95_ms": 5.7246
+      },
+      "legacy_approximate": {
+        "batch_median_ms": 331.477,
+        "query_p95_ms": 2.779
+      }
+    }
+  ],
+  "base": "b6da99dd2c9d05d48839d9763f6467ac56ea6a44",
+  "strict_typecheck": "passed against exact native source/types",
+  "tests": {
+    "passed": 73,
+    "failed": 0,
+    "skipped": 0,
+    "native_original_declarations": 68,
+    "new_groups": 5
+  },
+  "codec_regression": {
+    "vectors": 262,
+    "malformed_per_runtime": 75,
+    "golden_digest": "5e56e448fe9d20476da575f4bf9775b9a05e4dd47a3bde8f35ab9868b001ea1d",
+    "original_python_engine": true,
+    "original_navigator": true
+  }
+}
