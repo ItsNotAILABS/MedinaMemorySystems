@@ -1,0 +1,47 @@
+{
+  "schema": "tmn1-verification/1",
+  "recorded_at": "2026-12-29T21:08:40.662496+00:00",
+  "vectors": 262,
+  "invalid": 75,
+  "digest": "5e56e448fe9d20476da575f4bf9775b9a05e4dd47a3bde8f35ab9868b001ea1d",
+  "python": "3.12.16",
+  "original_python_engine": true,
+  "python_benchmark": {
+    "count": 2000,
+    "codec_bytes": 354716,
+    "exact_json_bytes": 607030,
+    "legacy_rounded_json_bytes": 501849,
+    "legacy_coordinate_losses": 2000,
+    "codec_encode_ms": 37.502,
+    "codec_decode_ms": 52.18,
+    "exact_json_encode_ms": 13.705,
+    "exact_json_decode_ms": 11.077,
+    "legacy_json_encode_ms": 14.065,
+    "legacy_json_decode_ms": 9.138,
+    "codec_fixed_header_scan_ms": 3.52,
+    "exact_json_coordinate_scan_ms": 10.702
+  },
+  "typescript_verification": {
+    "ok": true,
+    "vectors": 262,
+    "invalid": 75,
+    "original_navigator": true,
+    "vector_digest": "5e56e448fe9d20476da575f4bf9775b9a05e4dd47a3bde8f35ab9868b001ea1d",
+    "node": "v24.24.0",
+    "typescript": "5.9.3",
+    "benchmark": {
+      "count": 2000,
+      "codec_bytes": 628780,
+      "exact_json_bytes": 886261,
+      "native_json_bytes": 840261,
+      "codec_encode_ms": 74.134,
+      "codec_decode_ms": 29.678,
+      "exact_json_encode_ms": 3.698,
+      "exact_json_decode_ms": 3.472,
+      "native_json_encode_ms": 2.831,
+      "native_json_decode_ms": 2.777,
+      "codec_fixed_header_scan_ms": 0.24,
+      "exact_json_coordinate_scan_ms": 3.221
+    }
+  }
+}
