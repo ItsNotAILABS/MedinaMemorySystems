@@ -5,7 +5,7 @@ const root=path.resolve(__dirname,"../..");
 const ts=require(process.env.TMN_TYPESCRIPT || "typescript");
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"tmn1-js-"));
 try{
-  for(const f of ["portableMemoryCodec","toroidalMemoryNavigator","sovereign-id","kernelCompression"]){
+  for(const f of ["portableMemoryCodec","toroidalMemoryNavigator","sovereign-id","kernelCompression","exactToroidalIndex"]){
     const source=fs.readFileSync(path.join(root,"src/lib",f+".ts"),"utf8");
     const out=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
     fs.writeFileSync(path.join(tmp,f+".js"),out.outputText);
